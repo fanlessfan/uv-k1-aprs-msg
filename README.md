@@ -54,3 +54,8 @@ details, design notes, and the full version history.
 ## License
 
 Apache License 2.0, same as the upstream firmware. See `LICENSE`.
+
+## Contributors
+
+- **fanlessfan** (VA3EMQ) — project owner, on-air testing with a Kenwood TH-D75
+- **Muse** (Meta AI personal agent) — app design and implementation, host test suites, debugging
