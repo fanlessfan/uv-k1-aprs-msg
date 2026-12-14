@@ -16,7 +16,7 @@ persists in the profile, so it survives power cycles and app switches.
 
 | Step | State |
 |---|---|
-| Radio app (`aprscfg_app.c`) | **v0.3.2 builds** (3048 of 4096 bytes), label `APRS CFG` (renamed from `MSG Edit` in v0.3; v0.3's text editors never showed or saved typed text — fixed in v0.3.1; v0.3.2 puts callsign and SSID on one line) |
+| Radio app (`aprscfg_app.c`) | **v1.0 builds** (renumbered from v0.3.2; 3048 of 4096 bytes), label `APRS CFG` (renamed from `MSG Edit` in v0.3; v0.3's text editors never showed or saved typed text — fixed in v0.3.1; v0.3.2 puts callsign and SSID on one line) |
 | Host checks | Editor key-sequence tests in `test/editor_host_test.c` (`type`, `nossid`, `invalid`, `boot` scenarios, incl. factory DIRECT + HELLO surviving); profile/proxy descriptor checked in `../aprsmsg/test/msg_model.py` |
 | On-air test | With APRS MSG: see its [test plan](../aprsmsg/README.md#test-plan) |
 
