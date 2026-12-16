@@ -179,7 +179,7 @@ static void setup(void)
     h_api.tx_mute = h_noop_bool;
     h_api.audio_path = h_noop_bool;
     h_api.led = h_led;
-    h_api.play_tone = h_play_tone;      /* v1.1 new-message beep */
+    h_api.play_tone = h_play_tone;      /* v1.0.1 new-message beep */
     h_api.tones_off_rx = h_noop;
     h_api.bk_read = h_bk_read;
     h_api.bk_write = h_bk_write;
@@ -856,7 +856,7 @@ static void led_sequences(void)
     rxLed(true, 7);
     rxLed(true, 8);
     rxLed(true, 9);                    /* ~10 busy slots: an ack */
-    check("green held while receiving (v1.1 rewrites each busy slot)",
+    check("green held while receiving (v1.0.1 rewrites each busy slot)",
           green_on() && h_led_calls == 7);
     rx_idle(2);
     check("green held through a short busy gap", green_on());

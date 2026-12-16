@@ -385,7 +385,7 @@ static void draw(void);
 
 /* One frame on the air, then back to listening. The caller has checked
  * tx_state. The screen freezes for the second or so it plays (red LED
- * shows the transmission; the TRANSMIT redraw was traded for the v1.1
+ * shows the transmission; the TRANSMIT redraw was traded for the v1.0.1
  * beep). Every path ends with tx_mute + tx_end. */
 __attribute__((noinline))
 static void transmit(const uint8_t *f,uint8_t n){
@@ -880,7 +880,7 @@ __attribute__((noinline)) static void house(bool bz){
     /* retries every 30 s, at most MAX_TX transmissions, then give up.
      * A busy channel defers a retry by at most RETRY_DEFER_MS; a TX
      * denial at a retry counts toward the cap, so the wait is bounded
-     * whatever happens (v1.1: this replaced a separate give-up timer). */
+     * whatever happens (v1.0.1: this replaced a separate give-up timer). */
     if(g.ackState==ACK_WAIT && dueAct(now,g.retryAt,RETRY_DEFER_MS,bz)){
         if(g.txCount>=MAX_TX){
             g.ackState=ACK_GAVEUP;
@@ -896,7 +896,7 @@ __attribute__((noinline)) static void house(bool bz){
 
 /* Green = receiving (see the header): light only after four
  * consecutive busy slots, using listen()'s busyFor count of the
- * busy slots before this one (v1.1 writes green every busy slot past
+ * busy slots before this one (v1.0.1 writes green every busy slot past
  * the fourth; the register write is shorter than a sample period).
  * Noise busy bursts last a few ms (simulated random-bit HDLC state:
  * median burst 8 bits, 99th percentile 24 bits = 20 ms, busy in

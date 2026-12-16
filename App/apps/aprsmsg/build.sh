@@ -8,7 +8,7 @@ set -euo pipefail
 
 APP="$(basename "$PWD")"            # breakout, foxhunt, beacon, fm, ...
 APP_NAME="APRS MSG"                 # <-- the only per-app line
-APP_VER="1.1"
+APP_VER="1.0.1"
 APP_API_MIN=3
 APP_VMA=${APP_VMA:-0x20000280}      # pinned overlay VMA (Core/py32f071xb.ld)
 OUT="${APP_NAME// /}"               # blob basename ("Broadcast FM" -> BroadcastFM)
@@ -19,7 +19,7 @@ command -v arm-none-eabi-gcc >/dev/null 2>&1 && { CC=arm-none-eabi-gcc; OBJCOPY=
 
 # -fno-move-loop-invariants: this app fills the 4 KiB overlay; the flag
 # keeps the loop-heavy demodulator/messenger code a few bytes smaller.
-# -flto (v1.1, for the new-message beep): whole-program optimisation of
+# -flto (v1.0.1, for the new-message beep): whole-program optimisation of
 # the single translation unit, worth ~20 bytes here.
 CFLAGS="-mcpu=cortex-m0plus -mthumb -Os -flto -fno-move-loop-invariants -fno-jump-tables -std=gnu11 -ffreestanding -fno-builtin -fno-common \
   -fomit-frame-pointer -ffunction-sections -fdata-sections -Wall -Wextra"

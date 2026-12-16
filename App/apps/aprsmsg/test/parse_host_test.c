@@ -102,7 +102,7 @@ static void esc(const char *s, int n)
 struct kase { const char *label; const char *text; size_t len;
               int want_state; bool want_inbox; int want_beeps; };
 
-/* v1.1: a new inbox message beeps once; an ack/rej never does. */
+/* v1.0.1: a new inbox message beeps once; an ack/rej never does. */
 #define K(label, text, state, inbox) \
     { label, text, sizeof(text) - 1, state, inbox, inbox ? 1 : 0 }
 
