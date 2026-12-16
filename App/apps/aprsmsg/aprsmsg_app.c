@@ -67,8 +67,8 @@
  * frame is being received (EXIT waits at most three seconds; polling keys
  * every slot punched a ~400 us hole in the sampling every 50 ms, which
  * stopped the demodulator decoding at all - v0.3.1 transmitted fine and
- * never heard the ack), send keys are blanked
- * briefly after a transmission and need a fresh press, and no state
+ * never heard the ack), send keys need a fresh press after a
+ * transmission, and no state
  * depends on the receiver decoding anything to make progress: with no
  * ack ever decoded the app retries three times, gives up, and stays
  * responsive. Listening is the APRS RX demodulator (PA4 sampled at
@@ -85,7 +85,7 @@
  * else. Green follows the demodulator's busy state (a slicer inside
  * a preamble or a frame whose first bytes look like a callsign, the
  * same state that defers housekeeping), checked at each 50 ms slot
- * boundary in listen() and written only on a change. Noise makes
+ * boundary in listen(). Noise makes
  * busy true a few percent of the time in bursts of a few ms, which
  * blinked green every second or two on air (v0.3.8 lit on any busy
  * slot), so green lights only on the fourth consecutive busy slot
@@ -152,12 +152,10 @@
 /* ---- messenger timing (signed: compared against int32 differences) ---- */
 #define RETRY_MS       30000   /* resend interval while waiting for the ack   */
 #define MAX_TX         4u      /* hard cap: 1 send + 3 retries, counted once  */
-#define GIVEUP_MS      135000  /* waiting ends by then whatever deferrals did */
 #define ACK_DELAY_MS   900     /* auto-ack: let the channel settle first      */
 #define ACK_DEFER_MS   5000    /* auto-ack dropped if the channel stays busy  */
 #define RETRY_DEFER_MS 5000    /* retry goes anyway after this much busy      */
 #define SEND_DEFER_MS  2000    /* a manual send waits this long for clear     */
-#define KEY_BLANK_MS   500     /* send keys ignored this long after a TX      */
 #define ACK_DEDUP_MS   60000   /* same sender + number acked once a minute    */
 #define ACK_RATE_MS    10000   /* auto-acks at most one per 10 s              */
 
@@ -245,15 +243,15 @@ static struct {
     uint8_t  held_key, ackState, txCount, ackNum, nextNum;
     uint8_t  space, ones, flen, sentLen;
     uint8_t  inboxLen, inboxSsid, inboxFromLen;
-    uint8_t  ackToLen, ackToSsid, ackPendNum, ackedNum, rxInfo;
+    uint8_t  ackToLen, ackToSsid, ackPendNum, ackedNum, rxInfo, inboxHash;
     bool     running, dirty, profileOk;
     uint16_t rxLen;
     const app_api_t *A;
     uint32_t (*clk)(void);                    /* cycles_48mhz, held for the bit loop */
     uint8_t *sentFrm, *rxbuf;                 /* frames (app_main's stack)    */
     char    *msg, *inbox;                    /* texts (app_main's stack)     */
-    union { uint32_t next; uint32_t blankUntil; };  /* bit edge / key blank */
-    uint32_t retryAt, giveUpAt, ackAt, sendReqAt;
+    uint32_t next;                     /* next TX bit edge */
+    uint32_t retryAt, ackAt, sendReqAt;
     uint32_t ackedAt;   /* auto-ack dedup + rate limit (one time) */
     uint8_t *ownDst;   /* profile mirror: ownLen, own[6], dstLen, dst[6] */
     char    *inboxFrom, *ackTo;
@@ -386,13 +384,12 @@ static void sendByte(uint8_t v,bool stuff){
 static void draw(void);
 
 /* One frame on the air, then back to listening. The caller has checked
- * tx_state. The screen freezes for the second or so it plays, TRANSMIT on
- * the bottom line. Every path ends with tx_mute + tx_end. */
+ * tx_state. The screen freezes for the second or so it plays (red LED
+ * shows the transmission; the TRANSMIT redraw was traded for the v1.1
+ * beep). Every path ends with tx_mute + tx_end. */
 __attribute__((noinline))
 static void transmit(const uint8_t *f,uint8_t n){
     const app_api_t *A=g.A;
-    g.status=ST_TX;
-    draw();
     A->tx_set_params();                  /* carrier + PA on the TX VFO          */
     A->led(false);                       /* green off: TX takes the LED         */
     /* Red on (CW Keyer's pattern, see the header): read REG_33 back and
@@ -418,7 +415,6 @@ static void transmit(const uint8_t *f,uint8_t n){
     A->audio_path(false);
     g.held_key=KEY_MUST_RELEASE;         /* send keys need a fresh press        */
     g.ones=0;                            /* green LED hold reset (rxLed)       */
-    g.blankUntil=ticksMs()+KEY_BLANK_MS;
     if(g.status!=ST_TXERR) g.status=ST_IDLE;
     g.dirty=true;
 }
@@ -500,16 +496,15 @@ __attribute__((noinline)) static void draw(void){
  * effective settings. Character sets and the level/twist ranges are the
  * editor's guarantee; lengths and the path, which would break framing
  * or overflow a buffer, are checked here. */
-__attribute__((cold)) static void loadSettings(void){
-    uint8_t p[APRSMSG_PROFILE_LEN];
+static void loadSettings(void){
+    uint8_t p[APRSMSG_PROFILE_LEN] __attribute__((aligned(4)));
     uint8_t c[CFG_LEN];
     g.nextNum=1;
     g.A->cfg_load(c,CFG_LEN);
     if(c[0]==CFG_MAGIC && c[1]>=1u && c[1]<=99u) g.nextNum=c[1];
 
     assetRead(F_PROFILE,p,sizeof p);
-    uint32_t magic;
-    memcpy(&magic,p,sizeof magic);
+    uint32_t magic=*(uint32_t*)p;
     const uint8_t path=(uint8_t)(p[APRSMSG_PROFILE_ROUTE]>>4);
     /* (own|dst)<=CALL_MAX iff both are: a length over CALL_MAX (6) has
      * a bit above 0b110 set, which the OR keeps. Saves a few bytes. */
@@ -570,7 +565,6 @@ static void pollKeys(void){
         if(g.screen==SCR_INBOX){ g.screen=SCR_MAIN; g.dirty=true; }
         else if(g.profileOk){
             uint32_t now=ticksMs();
-            if((int32_t)(now-g.blankUntil)<0) return;
             if(g.ackState==ACK_WAIT){
                 if(g.txCount<MAX_TX) g.retryAt=now;  /* resend now, cap in house */
             }else g.sendReqAt=now|1u;   /* 0 means no request */
@@ -779,19 +773,32 @@ __attribute__((noinline)) static void parse(void){
                     text[tlen-1u]>='0' && text[tlen-1u]<='9';
     if(numbered) dispLen=(uint8_t)(tlen-3u);
     if(dispLen>MSG_MAX) dispLen=MSG_MAX;
-    memcpy(g.inbox,text,dispLen);
+    /* A retransmit / digipeater copy of the inbox message hashes the
+     * same as it (sender SSID/length, number, text) and is not new:
+     * no second beep. The hash loop also copies the text to the inbox. */
+    uint8_t n = numbered ? (uint8_t)((text[dispLen+1u]-'0')*10+(text[dispLen+2u]-'0')) : 0;
+    uint8_t h=(uint8_t)(srcSsid+n+dispLen+srcLen);
+    for(uint8_t i=0;i<dispLen;i++){ h=(uint8_t)(h+text[i]); g.inbox[i]=(char)text[i]; }
+    bool dup = h==g.inboxHash && g.inboxFromLen;
+    g.inboxHash=h;
     g.inboxLen=dispLen;
     memcpy(g.inboxFrom,src,srcLen);
     g.inboxFromLen=srcLen;
     g.inboxSsid=srcSsid;
     g.screen=SCR_INBOX;          /* the only other screen is the main one */
     g.dirty=true;
+    if(!dup){                    /* beep once for a new message, never for
+                                    an ack/rej (handled above) or a copy */
+        const app_api_t *A=g.A;
+        A->play_tone(880,150);
+        A->tones_off_rx();     /* play_tone leaves TX DSP + AF beep */
+        A->set_af(APP_AF_FM);  /* back to listening */
+    }
     if(numbered){
         /* ack it, unless the same sender + number was acked within the
          * minute (digipeater copy, sender retry after a lost ack): the
          * sender's next retry, a minute on, is acked again. g.ackTo still
          * holds the last acked station until a new ack is scheduled. */
-        uint8_t n=(uint8_t)((text[dispLen+1u]-'0')*10+(text[dispLen+2u]-'0'));
         uint32_t now=ticksMs();
         if(g.ackedAt && n==g.ackedNum && srcSsid==g.ackToSsid &&
            eqCall(src,srcLen,g.ackTo,g.ackToLen) &&
@@ -825,12 +832,12 @@ static void startSend(void){
     g.sentLen=g.flen;
     g.ackNum=g.nextNum;
     g.nextNum=(uint8_t)(g.nextNum>=99u?1u:g.nextNum+1u);
+    cfgSave();
     g.txCount=0;
     if(!transmitMsg()){ g.status=ST_DENIED; g.dirty=true; return; }
     uint32_t now=ticksMs();
     g.ackState=ACK_WAIT;
     g.retryAt=now+RETRY_MS;
-    g.giveUpAt=now+GIVEUP_MS;
     g.dirty=true;
 }
 
@@ -862,8 +869,7 @@ __attribute__((noinline)) static void house(bool bz){
         if(fresh && !txDenied()){   /* parse() scheduled this only with an
                                        own callsign set, and it cannot
                                        change while the app is open */
-            char ack[6];
-            assetRead(S_ACK,ack,4);
+            char ack[6]={'a','c','k',0,0,0};
             put2(ack+3,g.ackPendNum);
             build(g.rxbuf,g.ackTo,g.ackToLen,g.ackToSsid,ack,5,0);
             transmit(g.rxbuf,g.flen);
@@ -872,24 +878,26 @@ __attribute__((noinline)) static void house(bool bz){
         }
     }
     /* retries every 30 s, at most MAX_TX transmissions, then give up.
-     * A busy channel defers a retry by at most RETRY_DEFER_MS; the
-     * give-up deadline bounds the whole wait whatever happens. */
+     * A busy channel defers a retry by at most RETRY_DEFER_MS; a TX
+     * denial at a retry counts toward the cap, so the wait is bounded
+     * whatever happens (v1.1: this replaced a separate give-up timer). */
     if(g.ackState==ACK_WAIT && dueAct(now,g.retryAt,RETRY_DEFER_MS,bz)){
-        if(g.txCount>=MAX_TX || (int32_t)(now-g.giveUpAt)>=0){
+        if(g.txCount>=MAX_TX){
             g.ackState=ACK_GAVEUP;
             g.dirty=true;
         }else if(transmitMsg()){
             g.retryAt=ticksMs()+RETRY_MS;
             g.dirty=true;
-        }else g.retryAt=now+5000u;       /* TX denied: try again, bounded */
+        }else{ g.txCount++; g.retryAt=now+5000u; }
     }
 
-    if(g.dirty){ g.dirty=false; cfgSave(); draw(); }
+    if(g.dirty){ g.dirty=false; draw(); }
 }
 
 /* Green = receiving (see the header): light only after four
  * consecutive busy slots, using listen()'s busyFor count of the
- * busy slots before this one, writing the LED only on a change.
+ * busy slots before this one (v1.1 writes green every busy slot past
+ * the fourth; the register write is shorter than a sample period).
  * Noise busy bursts last a few ms (simulated random-bit HDLC state:
  * median burst 8 bits, 99th percentile 24 bits = 20 ms, busy in
  * ~2 % of 50 ms slots for three slicers; APRS RX notes a few
@@ -914,7 +922,7 @@ __attribute__((noinline)) static void house(bool bz){
  * LED condition is stricter. */
 static inline void rxLed(bool bz,uint8_t busyFor){
     if(bz && busyFor>=3u){
-        if(!g.ones) g.A->led(true);
+        g.A->led(true);
         g.ones=3u;
     }else if(!bz && g.ones && !--g.ones) g.A->led(false);
 }
@@ -994,7 +1002,6 @@ void app_main(const app_api_t *api){
     g.running=true;
     listen();
     api->led(false);             /* green not left on for the resident UI */
-    api->af_capture_close();
-    api->set_af(APP_AF_MUTE);
-    api->audio_path(false);
+    api->af_capture_close();     /* the resident restores RX registers
+                                    (RADIO_SetupRegisters) after the app */
 }

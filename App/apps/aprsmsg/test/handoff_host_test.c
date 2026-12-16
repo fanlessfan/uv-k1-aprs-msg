@@ -45,6 +45,8 @@ static uint8_t h_tx_state(void) { return 0; }
 static uint32_t h_tx_freq(void) { return 14439000; }
 static void h_noop(void) {}
 static void h_noop_bool(bool b) { (void)b; }
+static int h_beeps;
+static void h_play_tone(uint16_t hz, uint16_t ms) { (void)hz; (void)ms; h_beeps++; }
 
 /* LED / BK4819 GPIO simulation (v0.3.7, TX/RX semantics v0.3.8): the resident drives REG_33
  * from a RAM shadow (0x90xx: RX enable + VHF LNA in RX, PA added for
@@ -177,6 +179,8 @@ static void setup(void)
     h_api.tx_mute = h_noop_bool;
     h_api.audio_path = h_noop_bool;
     h_api.led = h_led;
+    h_api.play_tone = h_play_tone;      /* v1.1 new-message beep */
+    h_api.tones_off_rx = h_noop;
     h_api.bk_read = h_bk_read;
     h_api.bk_write = h_bk_write;
     h_api.tx_tone = h_tx_tone;
@@ -852,13 +856,13 @@ static void led_sequences(void)
     rxLed(true, 7);
     rxLed(true, 8);
     rxLed(true, 9);                    /* ~10 busy slots: an ack */
-    check("green held, no rewrite while receiving",
-          green_on() && h_led_calls == 1);
+    check("green held while receiving (v1.1 rewrites each busy slot)",
+          green_on() && h_led_calls == 7);
     rx_idle(2);
     check("green held through a short busy gap", green_on());
     rx_busy(4);                        /* gap bridged, still receiving */
-    check("green still on, no rewrite after gap",
-          green_on() && h_led_calls == 1);
+    check("green still on after gap",
+          green_on() && h_led_calls == 8);
     rx_idle(2);
     check("green still on inside the hold", green_on());
     rx_idle(1);

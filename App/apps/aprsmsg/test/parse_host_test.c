@@ -30,7 +30,11 @@
 
 static uint32_t h_ticks_ms(void) { return 100000; }
 static void h_led(bool on) { (void)on; }   /* green LED: not checked here */
-static app_api_t h_api;   /* ticks_ms and led are reached from parse() */
+static int h_beeps, h_restores;
+static void h_play_tone(uint16_t hz, uint16_t ms) { (void)hz; (void)ms; h_beeps++; }
+static void h_tones_off_rx(void) { h_restores++; }
+static void h_set_af(uint8_t m) { (void)m; h_restores++; }
+static app_api_t h_api;   /* ticks_ms, led and the beep path reach parse() */
 
 static uint8_t h_rxbuf[RX_MAX], h_sent[FRAME_MAX], h_ownDst[14];
 static char h_msg[MSG_MAX + 1], h_inbox[MSG_MAX + 1];
@@ -42,6 +46,10 @@ static void setup(void)
     memset(&g, 0, sizeof g);
     h_api.ticks_ms = h_ticks_ms;
     h_api.led = h_led;
+    h_api.play_tone = h_play_tone;
+    h_api.tones_off_rx = h_tones_off_rx;
+    h_api.set_af = h_set_af;
+    h_beeps = h_restores = 0;
     g.A = &h_api;
     g.rxbuf = h_rxbuf; g.sentFrm = h_sent;
     g.msg = h_msg; g.inbox = h_inbox; g.ownDst = h_ownDst;
@@ -92,10 +100,11 @@ static void esc(const char *s, int n)
 }
 
 struct kase { const char *label; const char *text; size_t len;
-              int want_state; bool want_inbox; };
+              int want_state; bool want_inbox; int want_beeps; };
 
+/* v1.1: a new inbox message beeps once; an ack/rej never does. */
 #define K(label, text, state, inbox) \
-    { label, text, sizeof(text) - 1, state, inbox }
+    { label, text, sizeof(text) - 1, state, inbox, inbox ? 1 : 0 }
 
 int main(void)
 {
@@ -123,13 +132,24 @@ int main(void)
         setup();
         feed((const uint8_t *)k->text, k->len);
         bool inbox = g.inboxFromLen != 0;
-        bool ok = g.ackState == k->want_state && inbox == k->want_inbox;
-        printf("%-16s state=%d inbox=%d autoack=%d  inbox-text=\"",
-               k->label, g.ackState, inbox, g.ackAt != 0);
+        bool ok = g.ackState == k->want_state && inbox == k->want_inbox &&
+                  h_beeps == k->want_beeps && h_restores == 2 * h_beeps;
+        printf("%-16s state=%d inbox=%d autoack=%d beeps=%d  inbox-text=\"",
+               k->label, g.ackState, inbox, g.ackAt != 0, h_beeps);
         if (inbox) esc(g.inbox, g.inboxLen);
         printf("\" %s\n", ok ? "" : "  <-- UNEXPECTED");
         if (!ok) fails++;
     }
+    /* Beep dedup: same message again (retransmit/digipeater copy) does
+     * not beep twice; a different message does; unnumbered likewise. */
+    setup();
+    feed((const uint8_t *)"hello{02", 8);
+    feed((const uint8_t *)"hello{02", 8);
+    feed((const uint8_t *)"world{03", 8);
+    feed((const uint8_t *)"plain", 5);
+    feed((const uint8_t *)"plain", 5);
+    printf("%-16s beeps=%d (want 3: hello, world, plain)\n", "beep-dedup", h_beeps);
+    if (h_beeps != 3) fails++;
     printf(fails ? "FAIL: %d case(s)\n" : "all cases as tabled\n", fails);
     return fails != 0;
 }

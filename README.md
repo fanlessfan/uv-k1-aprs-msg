@@ -43,8 +43,8 @@ The apps build inside Armel's firmware tree: copy `App/apps/aprsmsg/`,
 [uv-k1-k5v3-firmware-custom](https://github.com/armel/uv-k1-k5v3-firmware-custom)
 at the same paths, then build with the tree's `compile-app.sh` (Docker
 image `uvk1-uvk5v3`, arm-none-eabi-gcc). Each app must fit the 4 KiB
-overlay RAM; `build.sh` enforces it. Current sizes: APRS MSG v1.0
-4092/4096 bytes, APRS CFG v1.0 3048/4096 bytes.
+overlay RAM; `build.sh` enforces it. Current sizes: APRS MSG v1.1
+4088/4096 bytes, APRS CFG v1.0 3048/4096 bytes.
 
 Host tests (no radio needed) live in each app's `test/` directory:
 a Python model of frame construction/parsing/state machine, and C tests

@@ -22,8 +22,8 @@ message draft persists in the profile.
 | Step | State |
 |---|---|
 | Host model (`test/msg_model.py`) | **Done**: 34 frames byte-identical to the APRS RX app's AX.25 reference (`ax25.build`, all four paths incl. ARISS), FCS and decoder round-trip checked; 13 profile/proxy checks; 30 receive-parsing cases; 22 send/retry/ack state-machine cases, including exactly four transmissions with no ack ever decoded and the Kenwood trailing-CR ack (below) stopping retries on both send paths; 36 sampling-gap cases (below) |
-| Radio apps | **v1.0 build** (renumbered from v0.3.9; APRS CFG v1.0 renumbered from v0.3.2): APRS MSG 4092 of 4096 bytes (APRS CFG 3048 of 4096). v0.1 (send-only) was verified on air: a Kenwood TH-D75 received the message. v0.2 hung on air (see below) and was replaced by this split. v0.3.1 transmitted fine on air (TH-D75 received it, no hang) but never heard the ack/reply (see below). v0.3.2 TX/RX both worked on air, but the TH-D75's ack was shown in the inbox as a message and the retries ran on (see below). v0.3.3 fixed the ack (Kenwood trailing CR, verified on air) but a message from the D75 then went unheard: housekeeping was forced after 1 s of busy, inside a longer message frame, punching a sampling hole that destroyed its decode while the short ack frame survived; v0.3.4 defers up to 3 s, as APRS RX / KISS TNC do, and defers (instead of dropping) an auto-ack that falls inside the 10 s rate-limit window, and was verified on air both ways (messages and acks, K1 <-> TH-D75); v0.3.5 makes key 6 answer with an empty inbox too (below); v0.3.6 changes only the factory profile (path `DIRECT`, message `HELLO`) and APRS CFG v0.3.2 edits each station as one `CALL-SSID` line; v0.3.7 adds LED indication (below), paid for by size trims that do not change behaviour (shared TX bit-edge wait, byte-wise ack/rej match, and a few equivalent-condition simplifications); v0.3.8 makes the LEDs pure TX/RX indication - red transmitting, green receiving, nothing else (below) - paid for by a tone-frequency trim and staging only the 2 used local-config bytes; v0.3.9 debounces green against noise (below) at the same size, reusing listen()'s consecutive-busy count |
-| On-air test | **To do for v1.0**: plan below, including the LED checks and an idle-noise watch (v0.3.4 verified both ways; v0.3.5/v0.3.6 do not touch TX/RX; v0.3.7 LEDs verified mostly working on air; v0.3.8 green blinked in noise with no RX activity, debounced in v0.3.9) |
+| Radio apps | **v1.1 build** (APRS CFG still v1.0): APRS MSG 4088 of 4096 bytes (APRS CFG 3048 of 4096). v1.1 beeps once on a new received message (below), paid for by `-flto`, a one-byte inbox hash for beep dedup, and small trims: the TRANSMIT redraw during a burst, the 500 ms send-key blank after TX (fresh-press requirement kept), and the separate give-up timer (a TX denial at a retry now counts toward the four-transmission cap). v1.0 was renumbered from v0.3.9 (APRS CFG v1.0 from v0.3.2). v0.1 (send-only) was verified on air: a Kenwood TH-D75 received the message. v0.2 hung on air (see below) and was replaced by this split. v0.3.1 transmitted fine on air (TH-D75 received it, no hang) but never heard the ack/reply (see below). v0.3.2 TX/RX both worked on air, but the TH-D75's ack was shown in the inbox as a message and the retries ran on (see below). v0.3.3 fixed the ack (Kenwood trailing CR, verified on air) but a message from the D75 then went unheard: housekeeping was forced after 1 s of busy, inside a longer message frame, punching a sampling hole that destroyed its decode while the short ack frame survived; v0.3.4 defers up to 3 s, as APRS RX / KISS TNC do, and defers (instead of dropping) an auto-ack that falls inside the 10 s rate-limit window, and was verified on air both ways (messages and acks, K1 <-> TH-D75); v0.3.5 makes key 6 answer with an empty inbox too (below); v0.3.6 changes only the factory profile (path `DIRECT`, message `HELLO`) and APRS CFG v0.3.2 edits each station as one `CALL-SSID` line; v0.3.7 adds LED indication (below), paid for by size trims that do not change behaviour (shared TX bit-edge wait, byte-wise ack/rej match, and a few equivalent-condition simplifications); v0.3.8 makes the LEDs pure TX/RX indication - red transmitting, green receiving, nothing else (below) - paid for by a tone-frequency trim and staging only the 2 used local-config bytes; v0.3.9 debounces green against noise (below) at the same size, reusing listen()'s consecutive-busy count |
+| On-air test | **To do for v1.1**: plan below, including the beep checks, the LED checks and an idle-noise watch (v0.3.4 verified both ways; v0.3.5/v0.3.6 do not touch TX/RX; v0.3.7 LEDs verified mostly working on air; v0.3.8 green blinked in noise with no RX activity, debounced in v0.3.9) |
 
 ## Why v0.2 hung, and what v0.3 does about it
 
@@ -94,6 +94,14 @@ v0.3 is built so that class of failure cannot recur:
   received message; with none received yet this launch it shows
   `No message` instead of doing nothing (v0.3.4 and earlier ignored the
   key while the inbox was empty, which read as a dead key).
+- **Beep** (v1.1): a new message addressed to the own callsign beeps
+  once (880 Hz, 150 ms) when it lands in the inbox. An ack/rej never
+  beeps, and neither does a retransmit/digipeater copy of the inbox
+  message (recognised by a one-byte hash of sender SSID/length, message
+  number and text; a hash collision can only suppress a beep, never the
+  inbox display or the auto-ack). The beep runs before the auto-ack is
+  scheduled and restores the RX audio path afterwards
+  (`tones_off_rx` + AF FM), so listening and acking are unaffected.
 - **Auto-ack**: a received message carrying a `{NN` number is acked
   automatically (`:SENDER :ackNN`) about 0.9 s later, once the channel is
   clear, so the sender stops retrying. Digipeater copies and the sender's
@@ -201,15 +209,17 @@ Europe). Install both apps first.
    with no further transmission 30 s later and both LEDs off when
    idle. Unplug USB first if the blue charging LED would mask the
    colours.
-2. **Reply + auto-ack**: send a message from the D75 to the K1's call-SSID.
+2. **Reply + beep + auto-ack**: send a message from the D75 to the K1's call-SSID.
    APRS MSG should light **green** while the message is on the air,
-   display it (`From ...` + text), transmit an ack about a second
+   **beep once**, display it (`From ...` + text), transmit an ack about a second
    later (**red LED** during it, both LEDs off after), and the D75
    should stop retrying (its message shows
    acknowledged). Key 6 reopens the message after returning to the main
    screen; before any message has been received since launch, key 6
    shows `No message`. EXIT back to the resident UI leaves both LEDs
-   off.
+   off. A retransmit of the same message (e.g. D75 retry after the
+   auto-ack is blocked) must not beep again, and receiving an ack for
+   a sent message (step 1) must not beep at all.
 3. **Retries + cap**: send to a callsign that will not ack (e.g. your own
    callsign with an unused SSID, on simplex). Count the transmissions:
    exactly four, about 30 s apart (`try 1/4` ... `try 4/4`), then
